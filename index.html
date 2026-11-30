@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SkillLink: skilled workers in Sierra Leone</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#04170E;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:17px}
+#app{max-width:430px;margin:0 auto;min-height:100vh;padding:0 16px 100px}
+header{display:flex;align-items:center;gap:10px;height:56px}
+header b{font-size:20px;flex:1}
+h2,h3{margin:14px 0 8px}
+.btn{display:block;width:100%;min-height:52px;border:0;border-radius:14px;background:#0B7A3B;color:#fff;font-size:18px;font-weight:700;cursor:pointer;margin:8px 0;padding:0 16px}
+.btn.alt{background:#fff;color:#0A3D24}.btn.red{background:#B3261E}.btn.sm{min-height:42px;font-size:16px;width:auto;display:inline-block;margin:4px 6px 4px 0}
+.row{display:flex;gap:10px}.row .btn{margin:8px 0}
+input,select,textarea{width:100%;min-height:52px;border-radius:14px;border:0;padding:12px 14px;font:inherit;background:#fff;color:#14301F;margin:6px 0}
+textarea{min-height:96px}
+label{display:block;margin-top:10px;color:#B9CDBF;font-size:15px}
+.card{background:#fff;color:#14301F;border-radius:14px;padding:14px 16px;margin:10px 0}
+.card h4{margin:0 0 4px;font-size:18px}.card p{margin:4px 0}.muted{color:#5B6B61;font-size:15px}
+.tag{display:inline-block;border-radius:20px;padding:3px 10px;font-size:14px;font-weight:700;background:#E4EFE8;color:#0A3D24}
+.tag.waiting,.tag.pending{background:#FFF1C9;color:#6B4E00}.tag.accepted,.tag.verified{background:#CFEFD9;color:#07511F}.tag.declined,.tag.rejected{background:#F7D4D1;color:#8C1D18}
+.link{color:#0B7A3B;font-weight:700;cursor:pointer}
+.ph{font-weight:700;color:#0B7A3B}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;background:#0A3D24;display:flex;gap:6px;padding:8px 10px 14px;border-top:2px solid rgba(255,255,255,.2)}
+nav button{flex:1;min-height:48px;border:0;border-radius:12px;background:transparent;color:#B9CDBF;font-size:14px;font-weight:700;cursor:pointer}
+nav button.on{background:#fff;color:#0A3D24}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#14301F;color:#fff;padding:12px 18px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:85%;text-align:center;z-index:9}
+#app>p.muted{color:#B9CDBF}#app>p .link{color:#7FD6A0}
+.hero{background:#0A3D24;border-radius:18px;padding:22px 18px;margin:8px 0}.hero p{color:#B9CDBF}
+</style></head>
+<body>
+<div id="app">Loading…</div><nav id="nav" style="display:none"></nav><div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const sb=supabase.createClient("https://fjlvuywwcrimrdisigeb.supabase.co","sb_publishable_GaC0_RcxWP1MtxKJD7nx-w_RLAAXx1D");
+const S={user:null,prof:null,wp:null,skills:[],dists:[],stack:[],v:"welcome",a:null,unread:0};
+const $=s=>document.querySelector(s);
+const esc=t=>String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const opts=(l,sel,any)=>(any?`<option value="">${any}</option>`:"")+l.map(x=>`<option value="${x.id}"${sel==x.id?" selected":""}>${esc(x.name)}</option>`).join("");
+const toast=m=>{const t=$("#toast");t.textContent=m;t.style.opacity=1;setTimeout(()=>t.style.opacity=0,3000)};
+const val=id=>($("#"+id)||{}).value||"";
+const okPhone=p=>/^\+?[0-9 ]{7,18}$/.test(p);
+const fmt=d=>new Date(d).toLocaleDateString();
+const go=(v,a)=>{S.stack.push([S.v,S.a]);S.v=v;S.a=a;render()};
+const tab=(v,a)=>{S.stack=[];S.v=v;S.a=a;render()};
+const back=()=>{const p=S.stack.pop();if(p){S.v=p[0];S.a=p[1];render()}};
+
+async function loadMe(){
+  const {data:{session}}=await sb.auth.getSession();
+  S.user=session?session.user:null;S.prof=null;S.wp=null;
+  if(!S.user)return;
+  let {data:p}=await sb.from("profiles").select("*").eq("id",S.user.id).maybeSingle();
+  if(!p){
+    const pend=JSON.parse(localStorage.getItem("sl_pending")||"null");
+    if(pend){const r=await sb.from("profiles").insert({id:S.user.id,role:pend.role,full_name:pend.name,district_id:pend.district||null,phone:pend.phone||null});
+      if(!r.error){localStorage.removeItem("sl_pending");p=(await sb.from("profiles").select("*").eq("id",S.user.id).maybeSingle()).data}}
+  }
+  S.prof=p;
+  if(p&&p.role==="worker"){S.wp=(await sb.from("worker_profiles").select("*").eq("id",S.user.id).maybeSingle()).data}
+}
+function landing(){
+  if(!S.user)return tab("welcome");
+  if(!S.prof)return tab("complete");
+  const r=S.prof.role;
+  if(r==="admin")return tab("admin");
+  if(r==="worker")return tab(S.wp?"wreq":"wprofile");
+  tab("home");
+}
+
+const views={
+welcome:async()=>`<div class="hero"><h2 style="margin-top:0">SkillLink</h2><p>Find trusted skilled workers near you in Sierra Leone, or get found by people who need your skills.</p></div>
+<button class="btn" onclick="tab('home')">I need a worker</button>
+<button class="btn alt" onclick="go('signup','worker')">I am a worker</button>
+<button class="btn alt" onclick="go('login')">Log in</button>`,
+
+signup:async(role)=>`<h2>Sign up</h2>
+<label>I am a</label><select id="role"><option value="client"${role!=="worker"?" selected":""}>Client (I need a worker)</option><option value="worker"${role==="worker"?" selected":""}>Worker (I offer a skill)</option></select>
+<label>Full name</label><input id="nm" autocomplete="name">
+<label>District</label><select id="di">${opts(S.dists,"","Choose district")}</select>
+<label>Phone number</label><input id="ph" type="tel" autocomplete="tel" placeholder="e.g. +232 76 123456">
+<label>Email</label><input id="em" type="email" autocomplete="email">
+<label>Password (at least 6 characters)</label><input id="pw" type="password" autocomplete="new-password">
+<button class="btn" onclick="doSignup()">Create account</button>
+<p class="muted">Already have an account? <span class="link" onclick="go('login')">Log in</span></p>`,
+
+login:async()=>`<h2>Log in</h2>
+<label>Email</label><input id="em" type="email" autocomplete="email">
+<label>Password</label><input id="pw" type="password" autocomplete="current-password">
+<button class="btn" onclick="doLogin()">Log in</button>
+<p class="muted"><span class="link" onclick="go('forgot')">Forgot your password?</span></p>
+<p class="muted">New here? <span class="link" onclick="go('signup')">Sign up</span></p>`,
+
+complete:async()=>`<h2>Finish your account</h2>
+<label>I am a</label><select id="role"><option value="client">Client (I need a worker)</option><option value="worker">Worker (I offer a skill)</option></select>
+<label>Full name</label><input id="nm"><label>District</label><select id="di">${opts(S.dists,"","Choose district")}</select>
+<label>Phone number</label><input id="ph" type="tel" placeholder="e.g. +232 76 123456">
+<button class="btn" onclick="doComplete()">Save</button>`,
+
+forgot:async()=>`<h2>Forgot your password?</h2><p class="muted">Enter your email and we will send you a link to choose a new password.</p>
+<label>Email</label><input id="em" type="email" autocomplete="email">
+<button class="btn" onclick="doForgot()">Send reset link</button>`,
+
+recover:async()=>`<h2>Choose a new password</h2>
+<label>New password (at least 6 characters)</label><input id="pw" type="password" autocomplete="new-password">
+<button class="btn" onclick="doRecover()">Save new password</button>`,
+
+home:async()=>`${S.user&&S.prof?`<h2>Hello, ${esc(S.prof.full_name)}</h2>`:`<div class="row"><button class="btn" onclick="go('login')">Log in</button><button class="btn alt" onclick="go('signup')">Sign up</button></div>`}
+<h3>Find a worker</h3>
+<select id="fs">${opts(S.skills,"","Any skill")}</select>
+<select id="fd">${opts(S.dists,"","Any district")}</select>
+<button class="btn" onclick="go('results',{s:val('fs'),d:val('fd')})">Search</button>`,
+
+results:async(f)=>{
+  let q=sb.from("worker_profiles").select("id,display_name,description,skills(name),districts(name)").eq("status","verified");
+  if(f.s)q=q.eq("skill_id",f.s);if(f.d)q=q.eq("district_id",f.d);
+  const {data,error}=await q;if(error)throw error;
+  if(!data.length)return `<h2>No workers found</h2><p class="muted">Try another skill or district. Workers appear here once they are verified.</p>`;
+  return `<h2>${data.length} worker${data.length>1?"s":""} found</h2>`+data.map(w=>`<div class="card" onclick="go('worker','${w.id}')" style="cursor:pointer"><h4>${esc(w.display_name)}</h4><p><span class="tag">${esc(w.skills.name)}</span> <span class="muted">${esc(w.districts.name)}</span></p><p class="muted">${esc((w.description||"").slice(0,100))}</p></div>`).join("");
+},
+
+worker:async(id)=>{
+  const {data:w}=await sb.from("worker_profiles").select("id,display_name,description,skills(name),districts(name)").eq("id",id).maybeSingle();
+  if(!w)return "<p>Worker not found.</p>";
+  const {data:rv}=await sb.from("reviews").select("rating,comment,created_at").eq("worker_id",id).order("created_at",{ascending:false});
+  const avg=rv.length?(rv.reduce((a,r)=>a+r.rating,0)/rv.length).toFixed(1):null;
+  return `<h2>${esc(w.display_name)}</h2><p><span class="tag">${esc(w.skills.name)}</span> <span class="muted" style="color:#B9CDBF">${esc(w.districts.name)}</span></p>
+  <div class="card"><p>${esc(w.description||"No description yet.")}</p></div>
+  <button class="btn" onclick="${S.user&&S.prof&&S.prof.role==="client"?`go('reqform','${w.id}')`:`toast('Please log in as a client to request this worker');go('login')`}">Request this worker</button>
+  <h3>Reviews ${avg?`(★ ${avg})`:""}</h3>`+(rv.length?rv.map(r=>`<div class="card"><p>${"★".repeat(r.rating)}${"☆".repeat(5-r.rating)}</p><p>${esc(r.comment||"")}</p><p class="muted">${fmt(r.created_at)}</p></div>`).join(""):`<p class="muted" style="color:#B9CDBF">No reviews yet.</p>`);
+},
+
+reqform:async(id)=>`<h2>Request this worker</h2>
+<label>What do you need done?</label><textarea id="rd"></textarea>
+<label>Where? (place or address)</label><input id="rl">
+<label>When?</label><input id="rt" placeholder="e.g. Saturday morning">
+<button class="btn" onclick="sendRequest('${id}')">Send request</button>`,
+
+myreq:async()=>{
+  const {data,error}=await sb.from("requests").select("id,description,location,status,created_at,worker_id,worker_profiles(display_name,skills(name)),reviews(id)").eq("client_id",S.user.id).order("created_at",{ascending:false});
+  if(error)throw error;
+  if(!data.length)return `<h2>My requests</h2><p class="muted" style="color:#B9CDBF">You have not sent any requests yet.</p>`;
+  return `<h2>My requests</h2>`+data.map(r=>{
+    const rev=r.reviews&&(Array.isArray(r.reviews)?r.reviews.length:1);
+    return `<div class="card"><h4>${esc(r.worker_profiles.display_name)} <span class="tag ${r.status}">${r.status}</span></h4>
+    <p class="muted">${esc(r.worker_profiles.skills.name)} · ${fmt(r.created_at)}</p><p>${esc(r.description)}</p>
+    ${r.status==="accepted"?`<p>Phone: <span class="ph" data-r="${r.id}">…</span></p>`:""}
+    ${r.status==="accepted"&&!rev?`<details><summary class="link">Leave a review</summary>
+      <select id="rt${r.id}"><option value="5">★★★★★ Excellent</option><option value="4">★★★★ Good</option><option value="3">★★★ OK</option><option value="2">★★ Poor</option><option value="1">★ Bad</option></select>
+      <textarea id="rc${r.id}" placeholder="How was the job?"></textarea>
+      <button class="btn sm" onclick="sendReview('${r.id}','${r.worker_id}')">Submit review</button></details>`:""}
+    ${rev?`<p class="muted">Review sent. Thank you.</p>`:""}</div>`}).join("");
+},
+
+wprofile:async()=>{
+  const w=S.wp||{};
+  return `<h2>${S.wp?"My profile":"Create your worker profile"}</h2>
+  ${S.wp?`<p>Status: <span class="tag ${w.status}">${w.status}</span></p>${w.status==="pending"?`<p class="muted" style="color:#B9CDBF">Clients cannot see you until the admin verifies your profile.</p>`:""}`:""}
+  <label>Name shown to clients</label><input id="dn" value="${esc(w.display_name||S.prof.full_name)}">
+  <label>Your skill</label><select id="sk">${opts(S.skills,w.skill_id,"Choose skill")}</select>
+  <label>District</label><select id="wd">${opts(S.dists,w.district_id||S.prof.district_id,"Choose district")}</select>
+  <label>About your work</label><textarea id="ds">${esc(w.description||"")}</textarea>
+  <label>Phone number (clients see it only after you accept their request)</label><input id="wph" type="tel" value="${esc(S.prof.phone||"")}" placeholder="e.g. +232 76 123456">
+  <button class="btn" onclick="saveWorker()">${S.wp?"Save changes":"Create profile"}</button>`;
+},
+
+wreq:async()=>{
+  const warn=S.prof.phone?"":`<div class="card"><p><b>Add your phone number</b> in My profile, so clients can reach you after you accept a job.</p></div>`;
+  const {data,error}=await sb.from("requests").select("id,description,location,preferred_time,status,created_at").eq("worker_id",S.user.id).order("created_at",{ascending:false});
+  if(error)throw error;
+  if(!data.length)return `<h2>Requests</h2>${warn}<p class="muted" style="color:#B9CDBF">No job requests yet.${S.wp&&S.wp.status!=="verified"?" You will receive requests once you are verified.":""}</p>`;
+  return `<h2>Requests</h2>${warn}`+data.map(r=>`<div class="card"><h4>${esc(r.description)} <span class="tag ${r.status}">${r.status}</span></h4>
+    <p class="muted">Place: ${esc(r.location)}${r.preferred_time?" · When: "+esc(r.preferred_time):""}</p><p class="muted">${fmt(r.created_at)}</p>
+    ${r.status==="waiting"?`<button class="btn sm" onclick="answer('${r.id}','accepted')">Accept</button><button class="btn sm red" onclick="answer('${r.id}','declined')">Decline</button>`:""}
+    ${r.status==="accepted"?`<p>Client phone: <span class="ph" data-r="${r.id}">…</span></p>`:""}</div>`).join("");
+},
+
+notes:async()=>{
+  const {data,error}=await sb.from("notifications").select("id,message,is_read,created_at").eq("user_id",S.user.id).order("created_at",{ascending:false}).limit(30);
+  if(error)throw error;
+  await sb.from("notifications").update({is_read:true}).eq("user_id",S.user.id).eq("is_read",false);S.unread=0;
+  return `<h2>Notifications</h2>`+(data.length?data.map(n=>`<div class="card"><p>${esc(n.message)}</p><p class="muted">${fmt(n.created_at)}${n.is_read?"":" · new"}</p></div>`).join(""):`<p class="muted" style="color:#B9CDBF">Nothing yet.</p>`);
+},
+
+me:async()=>`<h2>My account</h2><div class="card"><h4>${esc(S.prof.full_name)}</h4><p class="muted">${esc(S.user.email)} · ${S.prof.role}</p></div>
+<label>Phone number</label><input id="ph" type="tel" value="${esc(S.prof.phone||"")}" placeholder="e.g. +232 76 123456">
+<button class="btn" onclick="savePhone()">Save phone number</button>
+<button class="btn alt" onclick="tab('help')">Help</button><button class="btn red" onclick="logout()">Log out</button>`,
+
+help:async()=>`<h2>Help</h2><div class="card"><p><b>Clients:</b> search for a skill and district, open a worker, and tap “Request this worker”. When they accept, their phone number appears under My requests.</p><p><b>Workers:</b> create your profile. Once the admin verifies it, clients can find you and send requests. Accept or decline from the Requests tab.</p></div>`,
+
+admin:async()=>{
+  const {data,error}=await sb.from("worker_profiles").select("id,display_name,description,status,skills(name),districts(name)").order("created_at",{ascending:false});
+  if(error)throw error;
+  return `<h2>Admin: workers</h2>`+(data.length?data.map(w=>`<div class="card"><h4>${esc(w.display_name)} <span class="tag ${w.status}">${w.status}</span></h4><p class="muted">${esc(w.skills.name)} · ${esc(w.districts.name)}</p><p>${esc(w.description||"")}</p>
+    ${w.status!=="verified"?`<button class="btn sm" onclick="setStatus('${w.id}','verified')">Verify</button>`:""}${w.status!=="rejected"?`<button class="btn sm red" onclick="setStatus('${w.id}','rejected')">Reject</button>`:""}</div>`).join(""):`<p class="muted" style="color:#B9CDBF">No workers yet.</p>`);
+}
+};
+
+async function render(){
+  const A=$("#app");
+  let h="";
+  try{h=await views[S.v](S.a)}catch(e){h=`<p style="color:#FFB4AB">Something went wrong: ${esc(e.message||e)}</p>`}
+  A.innerHTML=`<header>${S.stack.length?`<button class="btn alt sm" style="margin:0" onclick="back()">← Back</button>`:""}<b>${S.stack.length?"":"SkillLink"}</b></header>`+h;
+  document.querySelectorAll(".ph").forEach(async el=>{const {data}=await sb.rpc("request_contact",{p_request_id:el.dataset.r});el.textContent=data||"not shared"});
+  await nav();window.scrollTo(0,0);
+}
+async function nav(){
+  const N=$("#nav");const r=S.prof&&S.prof.role;
+  if(!r){N.style.display="none";return}
+  if(S.user){const {count}=await sb.from("notifications").select("id",{count:"exact",head:true}).eq("user_id",S.user.id).eq("is_read",false);S.unread=count||0}
+  const T=r==="client"?[["home","Home"],["myreq","My requests"],["notes","Alerts"],["me","Profile"]]
+    :r==="worker"?[["wreq","Requests"],["wprofile","My profile"],["notes","Alerts"],["help","Help"]]
+    :[["admin","Workers"],["notes","Alerts"],["me","Profile"]];
+  const cur=["results","worker","reqform"].includes(S.v)?"home":S.v;
+  N.innerHTML=T.map(t=>`<button class="${cur===t[0]?"on":""}" onclick="tab('${t[0]}')">${t[1]}${t[0]==="notes"&&S.unread?` (${S.unread})`:""}</button>`).join("");
+  N.style.display="flex";
+}
+
+async function doSignup(){
+  const em=val("em").trim(),pw=val("pw"),nm=val("nm").trim(),role=val("role"),di=val("di"),ph=val("ph").trim();
+  if(!nm||!em||pw.length<6)return toast("Please fill in your name, email and a password of 6+ characters");
+  if(!okPhone(ph))return toast("Please enter a valid phone number");
+  localStorage.setItem("sl_pending",JSON.stringify({name:nm,role,district:di,phone:ph}));
+  const {data,error}=await sb.auth.signUp({email:em,password:pw});
+  if(error)return toast(error.message);
+  if(!data.session){toast("Check your email to confirm your account, then log in");return go("login")}
+  await loadMe();landing();
+}
+async function doLogin(){
+  const {error}=await sb.auth.signInWithPassword({email:val("em").trim(),password:val("pw")});
+  if(error)return toast(error.message);
+  await loadMe();landing();
+}
+async function doComplete(){
+  const nm=val("nm").trim(),ph=val("ph").trim();if(!nm)return toast("Please enter your name");if(!okPhone(ph))return toast("Please enter a valid phone number");
+  const {error}=await sb.from("profiles").insert({id:S.user.id,role:val("role"),full_name:nm,district_id:val("di")||null,phone:ph});
+  if(error)return toast(error.message);
+  await loadMe();landing();
+}
+async function savePhone(){
+  const ph=val("ph").trim();if(!okPhone(ph))return toast("Please enter a valid phone number");
+  const {error}=await sb.from("profiles").update({phone:ph}).eq("id",S.user.id);
+  if(error)return toast(error.message);toast("Phone number saved");await loadMe();render();
+}
+async function doForgot(){
+  const em=val("em").trim();if(!em)return toast("Please enter your email");
+  const {error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});
+  if(error)return toast(error.message);toast("If that email has an account, a reset link is on its way");
+}
+async function doRecover(){
+  const pw=val("pw");if(pw.length<6)return toast("Use at least 6 characters");
+  const {error}=await sb.auth.updateUser({password:pw});if(error)return toast(error.message);
+  S.recovering=false;history.replaceState(null,"",location.pathname);toast("Password changed");await loadMe();landing();
+}
+async function logout(){await sb.auth.signOut();S.user=S.prof=S.wp=null;tab("welcome")}
+async function sendRequest(wid){
+  if(!S.prof.phone){toast("Please add your phone number first, so the worker can reach you");return tab("me")}
+  const d=val("rd").trim(),l=val("rl").trim();if(!d||!l)return toast("Please describe the job and the place");
+  const {error}=await sb.from("requests").insert({client_id:S.user.id,worker_id:wid,description:d,location:l,preferred_time:val("rt").trim()||null});
+  if(error)return toast(error.message);
+  toast("Request sent");tab("myreq");
+}
+async function answer(id,st){
+  if(st==="accepted"&&!S.prof.phone){toast("Please add your phone number in My profile first");return tab("wprofile")}
+  const {error}=await sb.from("requests").update({status:st}).eq("id",id);
+  if(error)return toast(error.message);toast(st==="accepted"?"Accepted":"Declined");render();
+}
+async function sendReview(rid,wid){
+  const {error}=await sb.from("reviews").insert({request_id:rid,client_id:S.user.id,worker_id:wid,rating:+val("rt"+rid),comment:val("rc"+rid).trim()||null});
+  if(error)return toast(error.message);toast("Thank you for your review");render();
+}
+async function saveWorker(){
+  const ph=val("wph").trim();if(!okPhone(ph))return toast("Please enter a valid phone number");
+  const row={display_name:val("dn").trim(),skill_id:+val("sk"),district_id:+val("wd"),description:val("ds").trim()};
+  if(!row.display_name||!row.skill_id||!row.district_id)return toast("Please add your name, skill and district");
+  const r=S.wp?await sb.from("worker_profiles").update(row).eq("id",S.user.id):await sb.from("worker_profiles").insert({...row,id:S.user.id});
+  if(r.error)return toast(r.error.message);
+  const pr=await sb.from("profiles").update({phone:ph}).eq("id",S.user.id);if(pr.error)return toast(pr.error.message);
+  toast(S.wp?"Saved":"Profile created. Waiting for admin verification");await loadMe();tab("wprofile");
+}
+async function setStatus(id,st){
+  const {error}=await sb.rpc("set_worker_status",{p_worker_id:id,p_status:st});
+  if(error)return toast(error.message);toast("Updated");render();
+}
+
+(async()=>{
+  if(location.hash.includes("type=recovery"))S.recovering=true;
+  sb.auth.onAuthStateChange(ev=>{if(ev==="PASSWORD_RECOVERY"){S.recovering=true;tab("recover")}});
+  const [s,d]=await Promise.all([sb.from("skills").select("*").order("name"),sb.from("districts").select("*").order("name")]);
+  S.skills=s.data||[];S.dists=d.data||[];
+  await loadMe();
+  S.recovering?tab("recover"):(S.user?landing():render());
+})();
+</script></body></html>
